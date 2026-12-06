@@ -501,7 +501,27 @@ Address alloc(MemState &state, uint32_t size, const char *name, Address start_ad
 
 Address alloc_at(MemState &state, Address address, uint32_t size, const char *name) {
     auto addr = try_alloc_at(state, address, size, name);
-    LOG_CRITICAL_IF(addr == 0, "Failed to allocate at specific page. Memory address:{}, size:{}, name:{}", log_hex(address), log_hex(size), name);
+    if (addr == 0) {
+        LOG_CRITICAL("Failed to allocate at specific page. Memory address:{}, size:{}, name:{}", log_hex(address), log_hex(size), name);
+        const uint32_t requested_start = address / STANDARD_PAGE_SIZE;
+        const uint32_t requested_size = align(size + address % STANDARD_PAGE_SIZE, STANDARD_PAGE_SIZE) / STANDARD_PAGE_SIZE;
+        const uint32_t requested_end = requested_start + requested_size;
+        const size_t table_length = TOTAL_MEM_SIZE / STANDARD_PAGE_SIZE;
+        for (size_t page_num = 0; page_num < table_length; ++page_num) {
+            const AllocMemPage &page = state.alloc_table[page_num];
+            if (!page.allocated)
+                continue;
+            const uint32_t block_start = static_cast<uint32_t>(page_num);
+            const uint32_t block_end = block_start + page.size;
+            if (block_start < requested_end && block_end > requested_start) {
+                LOG_CRITICAL("  Conflicting allocation: pages [{}-{}), address [{}-{}), size: {} bytes",
+                    block_start, block_end,
+                    log_hex(static_cast<Address>(block_start * STANDARD_PAGE_SIZE)),
+                    log_hex(static_cast<Address>(block_end * STANDARD_PAGE_SIZE - 1)),
+                    static_cast<uint64_t>(page.size) * STANDARD_PAGE_SIZE);
+            }
+        }
+    }
     return addr;
 }
 
